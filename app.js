@@ -471,17 +471,23 @@ function viewAsr() {
 
   var wrap = el('div', { class: 'view' });
   var ctrl = el('div', { class: 'controls' }, [portBar(),
-    group('工厂模式（写号前需开启）', [
+    group('工厂模式 / Flash 写保护（写号前必须先做）', [
       row([
         mkBtn('工厂模式', function () { serial.write('AT*PROD=1'); }),
         mkBtn('退出工厂模式', function () { serial.write('AT*PROD=0'); }),
+        mkBtn('查询工厂模式', function () { serial.write('AT*PROD?'); }),
         mkBtn('刷新全部', function () { asrReadAll(); })
-      ])
+      ]),
+      row([
+        mkBtn('关闭写保护', function () { serial.write('AT+FLASHBP=1'); }, 'primary'),
+        mkBtn('开启写保护', function () { serial.write('AT+FLASHBP=0'); })
+      ]),
+      el('div', { class: 'tip', text: '写号顺序：工厂模式 → 关闭写保护 → 读/删/写入 IMEI·SN·MAC → 开启写保护 → 退出工厂模式 → 重启' })
     ]),
     group('IMEI', [
       row([
         lbl('IMEI:'), r.imei,
-        mkBtn('读取', function () { serial.write('AT+CGSN'); }),
+        mkBtn('读取', function () { asrReadImei(); }),
         mkBtn('删除', function () { serial.write('AT*MRD_IMEI=D'); }, 'danger'),
         mkBtn('写入', function () { serial.write('AT*MRD_IMEI=W,0,01JAN1970,' + s.imei); }, 'danger')
       ])
@@ -557,7 +563,7 @@ function asrParse(buf) {
     changed = true;
   }
 
-  var im = parseImei(buf, /\+CGSN:\s*(\d{10,20})/); if (im) { s.imei = im; changed = true; }
+  var im = parseImei(buf, /(?:\+CGSN|\*MRD_IMEI):\s*(\d{10,20})/); if (im) { s.imei = im; changed = true; }
   m = lastMatch(buf, /\*MRD_SN:\s*([0-9A-Za-z]+)/); if (m) { s.sn = m[1]; changed = true; }
   m = lastMatch(buf, /\*MRD_WIFIID:\s*([0-9A-Fa-f:]+)/); if (m) { s.mac = m[1].replace(/:/g, ''); changed = true; }
 
@@ -587,8 +593,14 @@ function asrSubmitBand() {
   serial.write('AT*BAND=' + parts.join(','));
 }
 
+async function asrReadImei() {
+  await serial.write('AT*MRD_IMEI?');
+  await sleep(300);
+  await serial.write('AT+CGSN');
+}
+
 async function asrReadAll() {
-  var seq = ['AT+CGSN', 'AT*MRD_SN?', 'AT*MRD_WIFIID?', 'AT*BAND?'];
+  var seq = ['AT*MRD_IMEI?', 'AT+CGSN', 'AT*MRD_SN?', 'AT*MRD_WIFIID?', 'AT*BAND?'];
   for (var i = 0; i < seq.length; i++) { await serial.write(seq[i]); await sleep(400); }
 }
 
