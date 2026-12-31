@@ -1,3 +1,4 @@
 # AT 工具箱（私人自用）
 
-加密后的单页工具，需要密码才能解锁。源码不在此仓库。
+纯前端 AT 串口工具，需 Chromium 内核 + Web Serial。
+禁收录：robots.txt + 页面 noindex。
