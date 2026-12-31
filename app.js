@@ -907,7 +907,7 @@ var TABS = [
   { id: 'zc', name: '中兴微', render: viewZc },
   { id: 'asr', name: 'ASR', render: viewAsr },
   { id: 'sprd', name: '展锐', render: viewSprd },
-  { id: 'tool', name: '自定义', render: viewTool }
+  /* “自定义”页已按用户要求去掉 */
 ];
 
 var viewsEl = document.getElementById('views');
