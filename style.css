@@ -103,6 +103,7 @@ body {
 
 .portbar {
   display: flex;
+  grid-column: 1 / -1;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
