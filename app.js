@@ -79,6 +79,7 @@ var serial = {
       this.running = true;
       logInfo('已打开端口，波特率 ' + baud);
       this.loop();
+      setTimeout(function () { if (autoRead) { try { autoRead(); } catch (e) {} } }, 300);
     } catch (e) {
       var msg = (e && e.message) || String(e);
       if (!/No port selected by the user/i.test(msg)) alert(msg);
@@ -131,6 +132,7 @@ var serial = {
 
 /* ---------------- 收数据的分发 ---------------- */
 var activeHandler = null;   // 当前页面的解析函数
+var autoRead = null;        // 打开端口后自动读取序列（与原站一致：开端口即读）
 var rxBuf = '';             // 回滚缓冲，避免分包截断
 
 function onSerialData(text) {
@@ -325,7 +327,7 @@ function viewZc() {
     group('LTE 频段锁定', [
       r.bandBox,
       row([
-        mkBtn('读取频段', function () { serial.write('AT+ZLTEAMTBAND?'); }),
+        mkBtn('读取频段', function () { zcGetBand(); }),
         mkBtn('读取当前锁定', function () { serial.write('AT+ZLTEBAND?'); }),
         mkBtn('锁定频段', function () { zcSubmitBand(); }, 'primary'),
         mkBtn('刷新全部', function () { zcReadAll(); })
@@ -342,7 +344,11 @@ function viewZc() {
       el('div', { class: 'tip', text: '显示的是之前写入锁定小区的值，不代表当前实际接入小区。' })
     ]),
     group('其它', [
-      row([mkBtn('限速检测', function () { serial.write('AT+CGEQOSRDP=1'); })])
+      row([
+        mkBtn('限速检测', function () { serial.write('AT+CGEQOSRDP=1'); }),
+        mkBtn('重启网络', function () { zcResetNet(); }, 'primary')
+      ]),
+      el('div', { class: 'tip', text: '重启网络：AT+CFUN=4 关射频，5 秒后 AT+CFUN=1 恢复（与原站一致）。' })
     ]),
     group('自定义指令', [
       row([r.dataW, mkBtn('发送', function () { serial.write(r.dataW.value.trim()); }, 'primary')])
@@ -353,6 +359,7 @@ function viewZc() {
   wrap.appendChild(ctrl);
   wrap.appendChild(logPanel());
   activeHandler = zcParse;
+  autoRead = zcReadAll;
   resetRxBuf();
   zcRefresh();
   return wrap;
@@ -411,6 +418,19 @@ function zcSubmitBand() {
     bytes.push(v);
   }
   serial.write('AT+ZLTEBAND=' + bytes.join(','));
+}
+
+async function zcGetBand() {
+  await serial.write('AT+ZLTEAMTBAND?');
+  await sleep(300);
+  await serial.write('AT+ZLTEBAND?');
+}
+
+async function zcResetNet() {
+  logInfo('重启网络：AT+CFUN=4，5 秒后 AT+CFUN=1');
+  await serial.write('AT+CFUN=4');
+  await sleep(5000);
+  await serial.write('AT+CFUN=1');
 }
 
 async function zcReadAll() {
@@ -489,6 +509,7 @@ function viewAsr() {
   wrap.appendChild(ctrl);
   wrap.appendChild(logPanel());
   activeHandler = asrParse;
+  autoRead = asrReadAll;
   resetRxBuf();
   return wrap;
 }
@@ -601,8 +622,17 @@ function viewSprd() {
   wrap.appendChild(ctrl);
   wrap.appendChild(logPanel());
   activeHandler = sprdParse;
+  autoRead = sprdReadAll;
   resetRxBuf();
   return wrap;
+}
+
+async function sprdReadAll() {
+  await sprdReadImei(0);
+  await sleep(800);
+  await sprdReadImei(1);
+  await sleep(800);
+  await serial.write('AT+SPLBAND=0');
 }
 
 async function sprdReadImei(slot) {
@@ -729,6 +759,7 @@ function viewTool() {
   wrap.appendChild(ctrl);
   wrap.appendChild(logPanel());
   activeHandler = null;
+  autoRead = null;
   resetRxBuf();
   renderList();
   return wrap;
