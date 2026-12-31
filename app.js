@@ -271,9 +271,9 @@ function viewZc() {
   var r = {};
 
   r.ip = mkInput(s, 'ip');
-  r.imei = mkInput(s, 'imei', 'IMEI');
-  r.mac = mkInput(s, 'mac', '无线 MAC');
-  r.mac2 = mkInput(s, 'mac2', '有线 MAC');
+  r.imei = mkInput(s, 'imei', '如 869123456789012（15位）');
+  r.mac = mkInput(s, 'mac', '如 001122334455');
+  r.mac2 = mkInput(s, 'mac2', '如 001122334456');
   r.arfcn = mkInput(s, 'arfcn', '频点', '90px');
   r.pci = mkInput(s, 'pci', '小区', '90px');
   r.lock = el('input', { type: 'checkbox' });
@@ -424,9 +424,9 @@ async function zcReadAll() {
 function viewAsr() {
   var s = state.asr;
   var r = {};
-  r.imei = mkInput(s, 'imei', 'IMEI');
-  r.sn = mkInput(s, 'sn', 'SN（仅部分设备有）');
-  r.mac = mkInput(s, 'mac', 'WIFI MAC');
+  r.imei = mkInput(s, 'imei', '如 869123456789012（15位）');
+  r.sn = mkInput(s, 'sn', 'SN（仅部分设备有，如 1234567890AB）');
+  r.mac = mkInput(s, 'mac', '如 001122334455');
   r.bandStr = mkInput(s, 'bandStr', '原始频段串', '100%');
   r.bandBox = el('div', { class: 'bands' }, [el('span', { class: 'tip', text: '先点“读取频段”' })]);
   r.dataW = el('input', { class: 'input wide', type: 'text', placeholder: '发送自定义 AT 指令' });
@@ -559,8 +559,8 @@ async function asrReadAll() {
 function viewSprd() {
   var s = state.sprd;
   var r = {};
-  r.imei1 = mkInput(s, 'imei1', 'IMEI1（卡1）', '170px');
-  r.imei2 = mkInput(s, 'imei2', 'IMEI2（卡2）', '170px');
+  r.imei1 = mkInput(s, 'imei1', 'IMEI1（卡1），15位', '170px');
+  r.imei2 = mkInput(s, 'imei2', 'IMEI2（卡2），15位', '170px');
   r.bandStr = mkInput(s, 'bandStr', '原始频段串', '100%');
   r.bandBox = el('div', { class: 'bands' }, [el('span', { class: 'tip', text: '先点“读取频段”' })]);
   r.dataW = el('input', { class: 'input wide', type: 'text', placeholder: '发送自定义 AT 指令' });
@@ -747,8 +747,11 @@ var TABS = [
 var viewsEl = document.getElementById('views');
 var tabsEl = document.getElementById('tabs');
 
+var currentId = null;
+
 function activate(id) {
   var tab = TABS.filter(function (t) { return t.id === id; })[0] || TABS[0];
+  currentId = tab.id;
   viewsEl.textContent = '';
   viewsEl.appendChild(tab.render());
   Array.prototype.forEach.call(tabsEl.children, function (b) {
@@ -761,6 +764,11 @@ TABS.forEach(function (t) {
   var b = el('button', { class: 'tab', text: t.name, onclick: function () { activate(t.id); } });
   b.dataset.id = t.id;
   tabsEl.appendChild(b);
+});
+
+window.addEventListener('hashchange', function () {
+  var id = (location.hash || '').replace(/^#\/?/, '') || 'zc';
+  if (id !== currentId) activate(id);
 });
 
 (function boot() {
