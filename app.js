@@ -282,8 +282,8 @@ function viewZc() {
   r.bandBox = el('div', { class: 'bands' }, [el('span', { class: 'tip', text: '先点“读取频段”获取设备支持的频段' })]);
   r.dataW = el('input', { class: 'input wide', type: 'text', placeholder: '发送自定义 AT 指令' });
 
-  var wrap = el('div', { class: 'view' }, [portBar()]);
-  var ctrl = el('div', { class: 'controls' }, [
+  var wrap = el('div', { class: 'view' });
+  var ctrl = el('div', { class: 'controls' }, [portBar(),
     group('设备网页接口（浏览器需在设备同一局域网）', [
       row([lbl('ip:'), r.ip,
         mkBtn('开启adb', function () { openUrl('http://' + s.ip + '/goform/goform_set_cmd_process?goformId=SET_DEVICE_MODE&debug_enable=1'); }),
@@ -431,8 +431,8 @@ function viewAsr() {
   r.bandBox = el('div', { class: 'bands' }, [el('span', { class: 'tip', text: '先点“读取频段”' })]);
   r.dataW = el('input', { class: 'input wide', type: 'text', placeholder: '发送自定义 AT 指令' });
 
-  var wrap = el('div', { class: 'view' }, [portBar()]);
-  var ctrl = el('div', { class: 'controls' }, [
+  var wrap = el('div', { class: 'view' });
+  var ctrl = el('div', { class: 'controls' }, [portBar(),
     group('工厂模式（写号前需开启）', [
       row([
         mkBtn('工厂模式', function () { serial.write('AT*PROD=1'); }),
@@ -565,8 +565,8 @@ function viewSprd() {
   r.bandBox = el('div', { class: 'bands' }, [el('span', { class: 'tip', text: '先点“读取频段”' })]);
   r.dataW = el('input', { class: 'input wide', type: 'text', placeholder: '发送自定义 AT 指令' });
 
-  var wrap = el('div', { class: 'view' }, [portBar()]);
-  var ctrl = el('div', { class: 'controls' }, [
+  var wrap = el('div', { class: 'view' });
+  var ctrl = el('div', { class: 'controls' }, [portBar(),
     group('IMEI1（卡1）', [
       row([
         lbl('IMEI1:'), r.imei1,
@@ -714,8 +714,8 @@ function viewTool() {
     renderList();
   }
 
-  var wrap = el('div', { class: 'view' }, [portBar()]);
-  var ctrl = el('div', { class: 'controls' }, [
+  var wrap = el('div', { class: 'view' });
+  var ctrl = el('div', { class: 'controls' }, [portBar(),
     group('我的指令按钮', [listBox]),
     group('添加指令按钮', [
       row([nameIn, cmdIn, mkBtn('添加', add, 'primary')]),
