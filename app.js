@@ -155,6 +155,24 @@ function lastMatch(buf, re) {
   return last;
 }
 
+/* 取缓冲里最后一次匹配的位置，用于判断“裸 IMEI 行”是否比带前缀的更新 */
+function lastMatchIdx(buf, re) {
+  var r = new RegExp(re.source, 'g'), m, last = null;
+  while ((m = r.exec(buf)) !== null) {
+    last = { m: m, index: m.index };
+    if (m.index === r.lastIndex) r.lastIndex++;
+  }
+  return last;
+}
+
+/* IMEI 兼容两种回法：带前缀 "+CGSN: 869..."，或只回一行裸 15 位数字（前后空行） */
+function parseImei(buf, prefixedRe) {
+  var p = lastMatchIdx(buf, prefixedRe);
+  var b = lastMatchIdx(buf, /(?:^|[\r\n])[ \t]*(\d{15})[ \t]*(?=[\r\n]|$)/);
+  if (b && (!p || b.index > p.index)) return b.m[1];
+  return p ? p.m[1] : null;
+}
+
 /* ---------------- 通用控件 ---------------- */
 function mkBtn(label, fn, cls) {
   return el('button', { class: 'btn' + (cls ? ' ' + cls : ''), text: label, onclick: fn });
@@ -390,7 +408,7 @@ function zcParse(buf) {
     changed = true;
   }
 
-  m = lastMatch(buf, /\+CGSN:\s*(\d{10,20})/); if (m) { s.imei = m[1]; changed = true; }
+  var im = parseImei(buf, /\+CGSN:\s*(\d{10,20})/); if (im) { s.imei = im; changed = true; }
   m = lastMatch(buf, /\+MAC2:\s*([0-9A-Za-z]+)/); if (m) { s.mac2 = m[1]; changed = true; }
   m = lastMatch(buf, /\+MAC:\s*([0-9A-Za-z]+)/); if (m) { s.mac = m[1]; changed = true; }
 
@@ -539,7 +557,7 @@ function asrParse(buf) {
     changed = true;
   }
 
-  m = lastMatch(buf, /\+CGSN:\s*(\d{10,20})/); if (m) { s.imei = m[1]; changed = true; }
+  var im = parseImei(buf, /\+CGSN:\s*(\d{10,20})/); if (im) { s.imei = im; changed = true; }
   m = lastMatch(buf, /\*MRD_SN:\s*([0-9A-Za-z]+)/); if (m) { s.sn = m[1]; changed = true; }
   m = lastMatch(buf, /\*MRD_WIFIID:\s*([0-9A-Fa-f:]+)/); if (m) { s.mac = m[1].replace(/:/g, ''); changed = true; }
 
