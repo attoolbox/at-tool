@@ -243,7 +243,7 @@ function openUrl(u) {
 /* ---------------- 状态 ---------------- */
 var state = {
   zc: { ip: '192.168.0.1', imei: '', mac: '', mac2: '', bands: [], checked: [], arfcn: '', pci: '', lock: false },
-  asr: { imei: '', sn: '', mac: '', bands: [1, 3, 5, 8, 38, 39, 40, 41], checked: [], bandStr: '' },
+  asr: { imei: '', sn: '', mac: '', bands: [1, 3, 5, 8, 38, 39, 40, 41], checked: [], bandStr: '', iccid: '', qos: '' },
   sprd: { imei1: '', imei2: '', bands: [1, 3, 5, 8, 38, 39, 40, 41], checked: [], bandStr: '', slot: 1 },
   tool: { list: [] }
 };
@@ -468,6 +468,9 @@ function viewAsr() {
   r.bandStr = mkInput(s, 'bandStr', '原始频段串', '100%');
   r.bandBox = el('div', { class: 'bands' }, [el('span', { class: 'tip', text: '先点“读取频段”' })]);
   r.dataW = el('input', { class: 'input wide', type: 'text', placeholder: '发送自定义 AT 指令' });
+  r.iccid = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: '点右侧查询' });
+  r.rate = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: '点右侧查询' });
+  r.qosRaw = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: 'QoS 原始回包' });
 
   var wrap = el('div', { class: 'view' });
   var ctrl = el('div', { class: 'controls' }, [portBar(),
@@ -507,6 +510,12 @@ function viewAsr() {
         mkBtn('删除', function () { serial.write('AT*MRD_WIFIID=D'); }, 'danger'),
         mkBtn('写入', function () { serial.write('AT*MRD_WIFIID=W,0,01JAN1970,' + s.mac); }, 'danger')
       ])
+    ]),
+    group('SIM 卡 / 签约速率', [
+      row([lbl('ICCID:'), r.iccid, mkBtn('查询 ICCID', function () { asrQueryIccid(); })]),
+      row([lbl('签约速率:'), r.rate, mkBtn('查签约速率', function () { asrQueryRate(); }, 'primary')]),
+      row([lbl('原始串:'), r.qosRaw]),
+      el('div', { class: 'tip', text: 'ICCID：先发 AT+ICCID，设备不支持时自动补发 AT+CRSM 读 EF_ICCID。签约速率：AT+CGEQOSRDP=1 的 AMBR（kbps 换算 Mbps），运营商没下发就显示 0。' })
     ]),
     group('切卡 / 重启', [
       row([
@@ -567,10 +576,19 @@ function asrParse(buf) {
   m = lastMatch(buf, /\*MRD_SN:\s*([0-9A-Za-z]+)/); if (m) { s.sn = m[1]; changed = true; }
   m = lastMatch(buf, /\*MRD_WIFIID:\s*([0-9A-Fa-f:]+)/); if (m) { s.mac = m[1].replace(/:/g, ''); changed = true; }
 
+  m = lastMatch(buf, /\+ICCID:\s*([0-9A-Fa-f]+)/); if (m) { s.iccid = m[1].replace(/[Ff]/g, ''); changed = true; }
+  m = lastMatch(buf, /\+CRSM:\s*\d+,\d+,\s*"([0-9A-Fa-f]+)"/);
+  if (m) { var ic = bcdToIccid(m[1]); if (ic.length >= 18) { s.iccid = ic; changed = true; } }
+
+  m = lastMatch(buf, /\+CGEQOSRDP:\s*([0-9,\s]+)/); if (m) { s.qos = m[1].trim().replace(/\s+/g, ''); changed = true; }
+
   if (changed) {
     var r = ui.asr;
     if (r) {
       setVal(r.imei, s.imei);
+      setVal(r.iccid, s.iccid);
+      setVal(r.qosRaw, s.qos);
+      setVal(r.rate, fmtQosRate(s.qos));
       setVal(r.sn, s.sn);
       setVal(r.mac, s.mac);
       setVal(r.bandStr, s.bandStr);
@@ -591,6 +609,37 @@ function asrSubmitBand() {
   parts[3] = String(hi);
   parts[4] = String(lo);
   serial.write('AT*BAND=' + parts.join(','));
+}
+
+/* EF_ICCID 是 BCD，按字节高低半字节互换还原数字 */
+function bcdToIccid(hex) {
+  hex = (hex || '').replace(/[^0-9A-Fa-f]/g, '');
+  var out = '';
+  for (var i = 0; i + 1 < hex.length; i += 2) {
+    out += hex[i + 1] + hex[i];
+  }
+  return out.replace(/[Ff]/g, '');
+}
+
+/* +CGEQOSRDP 末尾两个字段是下行/上行 AMBR（kbps） */
+function fmtQosRate(raw) {
+  if (!raw) return '';
+  var v = raw.split(',');
+  if (v.length < 4) return '';
+  var dl = parseFloat(v[v.length - 2]);
+  var ul = parseFloat(v[v.length - 1]);
+  function m(k) { if (!isFinite(k) || k <= 0) return '0'; return (k / 1024).toFixed(1); }
+  return '下行 ' + m(dl) + ' Mbps / 上行 ' + m(ul) + ' Mbps';
+}
+
+async function asrQueryIccid() {
+  await serial.write('AT+ICCID');
+  await sleep(700);
+  if (!state.asr.iccid) await serial.write('AT+CRSM=176,12258,0,0,10');
+}
+
+async function asrQueryRate() {
+  await serial.write('AT+CGEQOSRDP=1');
 }
 
 async function asrReadImei() {
