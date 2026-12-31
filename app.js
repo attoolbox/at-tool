@@ -242,9 +242,9 @@ function openUrl(u) {
 
 /* ---------------- 状态 ---------------- */
 var state = {
-  zc: { ip: '192.168.0.1', imei: '', mac: '', mac2: '', bands: [], checked: [], arfcn: '', pci: '', lock: false },
+  zc: { ip: '192.168.0.1', imei: '', mac: '', mac2: '', bands: [], checked: [], arfcn: '', pci: '', lock: false, iccid: '', qos: '' },
   asr: { imei: '', sn: '', mac: '', bands: [1, 3, 5, 8, 38, 39, 40, 41], checked: [], bandStr: '', iccid: '', qos: '' },
-  sprd: { imei1: '', imei2: '', bands: [1, 3, 5, 8, 38, 39, 40, 41], checked: [], bandStr: '', slot: 1 },
+  sprd: { imei1: '', imei2: '', bands: [1, 3, 5, 8, 38, 39, 40, 41], checked: [], bandStr: '', slot: 1, iccid: '', qos: '' },
   tool: { list: [] }
 };
 var ui = {};   // 各页面 DOM 引用
@@ -283,6 +283,9 @@ function refreshBandBox(container, bands, checked, hint) {
   container.appendChild(bandBox(bands, checked, hint));
 }
 
+var ZC_ICCID_SEQ = ['AT+ICCID', 'AT+ZICCID?', 'AT+CCID', 'AT+CRSM=176,12258,0,0,10'];
+var SPRD_ICCID_SEQ = ['AT+ICCID', 'AT+SPICCID?', 'AT+CCID', 'AT+CRSM=176,12258,0,0,10'];
+
 /* =========================================================
  * 一、中兴微
  * ========================================================= */
@@ -301,6 +304,9 @@ function viewZc() {
   r.lock.addEventListener('change', function () { s.lock = r.lock.checked; });
   r.bandBox = el('div', { class: 'bands' }, [el('span', { class: 'tip', text: '先点“读取频段”获取设备支持的频段' })]);
   r.dataW = el('input', { class: 'input wide', type: 'text', placeholder: '发送自定义 AT 指令' });
+  r.iccid = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: '点右侧查询' });
+  r.rate = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: '点右侧查询' });
+  r.qosRaw = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: 'QoS 原始回包' });
 
   var wrap = el('div', { class: 'view' });
   var ctrl = el('div', { class: 'controls' }, [portBar(),
@@ -361,9 +367,14 @@ function viewZc() {
       ]),
       el('div', { class: 'tip', text: '显示的是之前写入锁定小区的值，不代表当前实际接入小区。' })
     ]),
+    group('SIM 卡 / 签约速率', [
+      row([lbl('ICCID:'), r.iccid, mkBtn('查询 ICCID', function () { iccidLadder(ZC_ICCID_SEQ, function () { return state.zc.iccid; }); })]),
+      row([lbl('签约速率:'), r.rate, mkBtn('查签约速率', function () { serial.write('AT+CGEQOSRDP=1'); }, 'primary')]),
+      row([lbl('原始串:'), r.qosRaw]),
+      el('div', { class: 'tip', text: 'ICCID 依次试 AT+ICCID / AT+ZICCID? / AT+CCID / AT+CRSM 读 EF_ICCID，哪条回值就用哪条。签约速率取 +CGEQOSRDP 的上下行 AMBR（kbps→Mbps），运营商没下发显示 0。' })
+    ]),
     group('其它', [
       row([
-        mkBtn('限速检测', function () { serial.write('AT+CGEQOSRDP=1'); }),
         mkBtn('重启网络', function () { zcResetNet(); }, 'primary')
       ]),
       el('div', { class: 'tip', text: '重启网络：AT+CFUN=4 关射频，5 秒后 AT+CFUN=1 恢复（与原站一致）。' })
@@ -391,6 +402,9 @@ function zcRefresh() {
   setVal(r.mac2, s.mac2);
   setVal(r.arfcn, s.arfcn);
   setVal(r.pci, s.pci);
+  setVal(r.iccid, s.iccid);
+  setVal(r.qosRaw, s.qos);
+  setVal(r.rate, fmtQosRate(s.qos));
   if (document.activeElement !== r.lock) r.lock.checked = !!s.lock;
   refreshBandBox(r.bandBox, s.bands, s.checked, '先点“读取频段”获取设备支持的频段');
 }
@@ -411,6 +425,9 @@ function zcParse(buf) {
   var im = parseImei(buf, /\+CGSN:\s*(\d{10,20})/); if (im) { s.imei = im; changed = true; }
   m = lastMatch(buf, /\+MAC2:\s*([0-9A-Za-z]+)/); if (m) { s.mac2 = m[1]; changed = true; }
   m = lastMatch(buf, /\+MAC:\s*([0-9A-Za-z]+)/); if (m) { s.mac = m[1]; changed = true; }
+
+  var icZc = parseIccid(buf); if (icZc) { s.iccid = icZc; changed = true; }
+  var qZc = parseQosRaw(buf); if (qZc) { s.qos = qZc; changed = true; }
 
   m = lastMatch(buf, /\+ZLC:\s*([0-9,\s]*)/);
   if (m) {
@@ -642,6 +659,30 @@ async function asrQueryRate() {
   await serial.write('AT+CGEQOSRDP=1');
 }
 
+/* ICCID 通用解析：+ICCID / +CCID / +ZICCID，或 +CRSM 里 BCD 还原 */
+function parseIccid(buf) {
+  var m = lastMatch(buf, /\+(?:ICCID|CCID|ZICCID):\s*([0-9A-Fa-f]+)/);
+  if (m && m[1].replace(/[Ff]/g, '').length >= 18) return m[1].replace(/[Ff]/g, '');
+  m = lastMatch(buf, /\+CRSM:\s*\d+,\d+,\s*"([0-9A-Fa-f]+)"/);
+  if (m) { var ic = bcdToIccid(m[1]); if (ic.length >= 18) return ic; }
+  return null;
+}
+
+/* ICCID 阶梯查询：逐条试，拿到就停 */
+async function iccidLadder(seq, getIccid) {
+  for (var i = 0; i < seq.length; i++) {
+    await serial.write(seq[i]);
+    await sleep(700);
+    if (getIccid()) return;
+  }
+}
+
+/* +CGEQOSRDP 原始串 */
+function parseQosRaw(buf) {
+  var m = lastMatch(buf, /\+(?:CGEQOSRDP|CGQOSRDP):\s*([0-9,\s]+)/);
+  return m ? m[1].trim().replace(/\s+/g, '') : null;
+}
+
 async function asrReadImei() {
   await serial.write('AT*MRD_IMEI?');
   await sleep(300);
@@ -664,6 +705,9 @@ function viewSprd() {
   r.bandStr = mkInput(s, 'bandStr', '原始频段串', '100%');
   r.bandBox = el('div', { class: 'bands' }, [el('span', { class: 'tip', text: '先点“读取频段”' })]);
   r.dataW = el('input', { class: 'input wide', type: 'text', placeholder: '发送自定义 AT 指令' });
+  r.iccid = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: '点右侧查询' });
+  r.rate = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: '点右侧查询' });
+  r.qosRaw = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: 'QoS 原始回包' });
 
   var wrap = el('div', { class: 'view' });
   var ctrl = el('div', { class: 'controls' }, [portBar(),
@@ -680,6 +724,12 @@ function viewSprd() {
         mkBtn('读取', function () { sprdReadImei(1); }),
         mkBtn('写入', function () { serial.write('AT+SPIMEI =1,"' + s.imei2 + '"'); }, 'danger')
       ])
+    ]),
+    group('SIM 卡 / 签约速率', [
+      row([lbl('ICCID:'), r.iccid, mkBtn('查询 ICCID', function () { iccidLadder(SPRD_ICCID_SEQ, function () { return state.sprd.iccid; }); })]),
+      row([lbl('签约速率:'), r.rate, mkBtn('查签约速率', function () { serial.write('AT+CGEQOSRDP=1'); }, 'primary')]),
+      row([lbl('原始串:'), r.qosRaw]),
+      el('div', { class: 'tip', text: 'ICCID 依次试 AT+ICCID / AT+SPICCID? / AT+CCID / AT+CRSM 读 EF_ICCID，哪条回值就用哪条。签约速率取 +CGEQOSRDP 的上下行 AMBR（kbps→Mbps）。' })
     ]),
     group('重启', [
       row([mkBtn('重启', function () { serial.write('AT+RESET=1'); }, 'danger')])
@@ -747,12 +797,18 @@ function sprdParse(buf) {
     }
   }
 
+  var icSp = parseIccid(buf); if (icSp) { s.iccid = icSp; changed = true; }
+  var qSp = parseQosRaw(buf); if (qSp) { s.qos = qSp; changed = true; }
+
   if (changed) {
     var r = ui.sprd;
     if (r) {
       setVal(r.imei1, s.imei1);
       setVal(r.imei2, s.imei2);
       setVal(r.bandStr, s.bandStr);
+      setVal(r.iccid, s.iccid);
+      setVal(r.qosRaw, s.qos);
+      setVal(r.rate, fmtQosRate(s.qos));
       refreshBandBox(r.bandBox, s.bands, s.checked, '先点“读取频段”');
     }
   }
