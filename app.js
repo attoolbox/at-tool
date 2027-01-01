@@ -307,6 +307,8 @@ function viewZc() {
   r.iccid = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: '点右侧查询' });
   r.rate = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: '点右侧查询' });
   r.qosRaw = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: 'QoS 原始回包' });
+  r.archSel = el('select', { class: 'input' });
+  r.archSel.appendChild(zcArchOptions());
 
   var wrap = el('div', { class: 'view' });
   var ctrl = el('div', { class: 'controls' }, [portBar(),
@@ -327,12 +329,19 @@ function viewZc() {
         mkBtn('退出工厂模式', function () { serial.write('AT+ZMODE=0'); })
       ])
     ]),
-    group('IMEI', [
+    group('IMEI（掉了/被替换时用这个还原）', [
       row([
         lbl('IMEI:'), r.imei,
         mkBtn('读取', function () { serial.write('AT+CGSN'); }),
-        mkBtn('写入', function () { serial.write('AT+MODIMEI=' + s.imei); }, 'danger')
-      ])
+        mkBtn('写入', function () { serial.write('AT+MODIMEI=' + s.imei); }, 'danger'),
+        mkBtn('写入并重启', function () { zcWriteImei(); }, 'primary')
+      ]),
+      row([
+        mkBtn('存档当前值', function () { zcSaveArch(); }),
+        mkBtn('回填最近存档', function () { zcFillArch(); }),
+        lbl('存档:'), r.archSel
+      ]),
+      el('div', { class: 'tip', text: '流程：AT+ZMODE=1 → AT+MODIMEI=值 → AT+ZMODE=0 → 重启 → 自动读回比对。IMEI 必须是 15 位且通过校验位检查，否则设备会直接拒写。' })
     ]),
     group('无线 MAC', [
       row([
@@ -392,6 +401,70 @@ function viewZc() {
   resetRxBuf();
   zcRefresh();
   return wrap;
+}
+
+/* IMEI 15 位 Luhn 校验：不合法设备一般直接拒写 */
+function imeiLuhnOk(s) {
+  if (!/^\d{15}$/.test(s || '')) return false;
+  var sum = 0;
+  for (var i = 0; i < 15; i++) {
+    var d = parseInt(s.charAt(14 - i), 10);
+    if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+var ARCH_KEY = 'at-tool.zc.arch';
+
+function zcLoadArch() {
+  try { var a = JSON.parse(lsGet(ARCH_KEY, '[]')); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+
+function zcArchOptions() {
+  var list = zcLoadArch();
+  var frag = document.createDocumentFragment();
+  frag.appendChild(el('option', { value: '', text: list.length ? '选择存档…' : '暂无存档' }));
+  list.forEach(function (it, i) {
+    frag.appendChild(el('option', { value: String(i), text: it.imei + (it.mac ? ' / ' + it.mac : '') }));
+  });
+  return frag;
+}
+
+function zcSaveArch() {
+  var s = state.zc;
+  if (!s.imei) { logInfo('还没有读到 IMEI，先点“读取”'); return; }
+  var list = zcLoadArch().filter(function (it) { return it.imei !== s.imei; });
+  list.unshift({ imei: s.imei, mac: s.mac, mac2: s.mac2, t: new Date().toLocaleString() });
+  lsSet(ARCH_KEY, JSON.stringify(list.slice(0, 10)));
+  if (ui.zc) { ui.zc.archSel.textContent = ''; ui.zc.archSel.appendChild(zcArchOptions()); }
+  logInfo('已存档 IMEI ' + s.imei);
+}
+
+function zcFillArch() {
+  var s = state.zc, r = ui.zc;
+  if (!r) return;
+  var idx = r.archSel && r.archSel.value !== '' ? parseInt(r.archSel.value, 10) : 0;
+  var list = zcLoadArch();
+  var it = list[idx];
+  if (!it) { logInfo('没有可用存档'); return; }
+  s.imei = it.imei; if (it.mac) s.mac = it.mac; if (it.mac2) s.mac2 = it.mac2;
+  r.imei.value = it.imei; if (it.mac) r.mac.value = it.mac; if (it.mac2) r.mac2.value = it.mac2;
+  logInfo('已回填存档：' + it.imei + (it.mac ? ' / ' + it.mac : '') + '（存档时间 ' + it.t + '）');
+}
+
+/* 一键写 IMEI：进工厂模式 → 写 → 退出 → 重启 → 读回比对 */
+async function zcWriteImei() {
+  var s = state.zc;
+  var v = (s.imei || '').trim();
+  if (!v) { logInfo('IMEI 为空，先读取或填写'); return; }
+  if (!/^\d{15}$/.test(v)) { logInfo('IMEI 必须是 15 位纯数字，当前是「' + v + '」'); return; }
+  if (!imeiLuhnOk(v)) { logInfo('IMEI 校验位不合法（第 15 位需满足 Luhn），设备通常直接回 ERROR，请核对原始 IMEI'); return; }
+  await serial.write('AT+ZMODE=1'); await sleep(400);
+  await serial.write('AT+MODIMEI=' + v); await sleep(800);
+  await serial.write('AT+ZMODE=0'); await sleep(400);
+  await serial.write('AT+CFUN=1,1'); await sleep(2500);
+  await serial.write('AT+CGSN');
 }
 
 function zcRefresh() {
