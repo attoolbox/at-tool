@@ -310,8 +310,6 @@ function viewZc() {
   r.iccid = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: '点右侧查询' });
   r.rate = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: '点右侧查询' });
   r.qosRaw = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: 'QoS 原始回包' });
-  r.archSel = el('select', { class: 'input' });
-  r.archSel.appendChild(zcArchOptions());
 
   var wrap = el('div', { class: 'view' });
   var ctrl = el('div', { class: 'controls' }, [portBar(),
@@ -332,19 +330,12 @@ function viewZc() {
         mkBtn('退出工厂模式', function () { serial.write('AT+ZMODE=0'); })
       ])
     ]),
-    group('IMEI（掉了/被替换时用这个还原）', [
+    group('IMEI', [
       row([
         lbl('IMEI:'), r.imei,
         mkBtn('读取', function () { s.imeiHold = false; serial.write('AT+CGSN'); }),
-        mkBtn('写入', function () { serial.write('AT+MODIMEI=' + zcImeiShown()); }, 'danger'),
-        mkBtn('写入并重启', function () { zcWriteImei(); }, 'primary')
-      ]),
-      row([
-        mkBtn('存档当前值', function () { zcSaveArch(); }),
-        mkBtn('回填最近存档', function () { zcFillArch(); }),
-        lbl('存档:'), r.archSel
-      ]),
-      el('div', { class: 'tip', text: '流程：AT+ZMODE=1 → AT+MODIMEI=值 → AT+ZMODE=0 → 重启 → 自动读回比对。IMEI 必须是 15 位且通过校验位检查，否则设备会直接拒写。' })
+        mkBtn('写入', function () { serial.write('AT+MODIMEI=' + zcImeiShown()); }, 'danger')
+      ])
     ]),
     group('无线 MAC', [
       row([
@@ -406,7 +397,7 @@ function viewZc() {
   return wrap;
 }
 
-/* 屏幕上 IMEI 框该显示什么：手填过就显示手填值（像原版一样不回弹），没手填就显示设备读到的值 */
+/* 手填值优先：输入框显示手填值，不被设备回读覆盖；点“读取”才显示设备值 */
 function zcMacShown() {
   var s = state.zc;
   return String((s.macHold ? s.macUser : (s.macDev || s.macUser || s.mac)) || '').trim();
@@ -420,74 +411,6 @@ function zcMac2Shown() {
 function zcImeiShown() {
   var s = state.zc;
   return String((s.imeiHold ? s.imeiUser : (s.imeiDev || s.imeiUser)) || '').trim();
-}
-
-/* IMEI 15 位 Luhn 校验：不合法设备一般直接拒写 */
-function imeiLuhnOk(s) {
-  if (!/^\d{15}$/.test(s || '')) return false;
-  var sum = 0;
-  for (var i = 0; i < 15; i++) {
-    var d = parseInt(s.charAt(14 - i), 10);
-    if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
-    sum += d;
-  }
-  return sum % 10 === 0;
-}
-
-var ARCH_KEY = 'at-tool.zc.arch';
-
-function zcLoadArch() {
-  try { var a = JSON.parse(lsGet(ARCH_KEY, '[]')); return Array.isArray(a) ? a : []; } catch (e) { return []; }
-}
-
-function zcArchOptions() {
-  var list = zcLoadArch();
-  var frag = document.createDocumentFragment();
-  frag.appendChild(el('option', { value: '', text: list.length ? '选择存档…' : '暂无存档' }));
-  list.forEach(function (it, i) {
-    frag.appendChild(el('option', { value: String(i), text: it.imei + (it.mac ? ' / ' + it.mac : '') }));
-  });
-  return frag;
-}
-
-function zcSaveArch() {
-  var s = state.zc;
-  var cur = zcImeiShown();
-  if (!cur) { logInfo('还没有读到 IMEI，先点“读取”'); return; }
-  var list = zcLoadArch().filter(function (it) { return it.imei !== cur; });
-  list.unshift({ imei: cur, mac: s.mac, mac2: s.mac2, t: new Date().toLocaleString() });
-  lsSet(ARCH_KEY, JSON.stringify(list.slice(0, 10)));
-  if (ui.zc) { ui.zc.archSel.textContent = ''; ui.zc.archSel.appendChild(zcArchOptions()); }
-  logInfo('已存档 IMEI ' + cur);
-}
-
-function zcFillArch() {
-  var s = state.zc, r = ui.zc;
-  if (!r) return;
-  var idx = r.archSel && r.archSel.value !== '' ? parseInt(r.archSel.value, 10) : 0;
-  var list = zcLoadArch();
-  var it = list[idx];
-  if (!it) { logInfo('没有可用存档'); return; }
-  s.imei = it.imei; s.imeiUser = it.imei; s.imeiHold = true;
-  if (it.mac) s.mac = it.mac; if (it.mac2) s.mac2 = it.mac2;
-  r.imei.value = it.imei; if (it.mac) r.mac.value = it.mac; if (it.mac2) r.mac2.value = it.mac2;
-  logInfo('已回填存档：' + it.imei + (it.mac ? ' / ' + it.mac : '') + '（存档时间 ' + it.t + '）');
-}
-
-/* 一键写 IMEI：进工厂模式 → 写 → 退出 → 重启 → 读回比对 */
-async function zcWriteImei() {
-  var s = state.zc;
-  var v = zcImeiShown();
-  if (!v) { logInfo('IMEI 为空，先读取或填写'); return; }
-  if (!/^\d{15}$/.test(v)) { logInfo('IMEI 必须是 15 位纯数字，当前是「' + v + '」'); return; }
-  if (!imeiLuhnOk(v)) { logInfo('IMEI 校验位不合法（第 15 位需满足 Luhn），设备通常直接回 ERROR，请核对原始 IMEI'); return; }
-  await serial.write('AT+ZMODE=1'); await sleep(400);
-  await serial.write('AT+MODIMEI=' + v); await sleep(800);
-  await serial.write('AT+ZMODE=0'); await sleep(400);
-  await serial.write('AT+CFUN=1,1'); await sleep(2500);
-  await serial.write('AT+CGSN');
-  await sleep(600);
-  logInfo('设备读回 IMEI：' + (state.zc.imeiDev || '（无响应）') + (state.zc.imeiDev === v ? '  ✔ 与写入值一致' : '  ✘ 与写入值不一致'));
 }
 
 function zcRefresh() {
@@ -579,8 +502,11 @@ function viewAsr() {
   var s = state.asr;
   var r = {};
   r.imei = mkInput(s, 'imei', '如 869123456789012（15位）');
+  r.imei.addEventListener('input', function () { s.imeiUser = r.imei.value; s.imeiHold = true; });
   r.sn = mkInput(s, 'sn', 'SN（仅部分设备有，如 1234567890AB）');
+  r.sn.addEventListener('input', function () { s.snUser = r.sn.value; s.snHold = true; });
   r.mac = mkInput(s, 'mac', '如 001122334455');
+  r.mac.addEventListener('input', function () { s.macUser = r.mac.value; s.macHold = true; });
   r.bandStr = mkInput(s, 'bandStr', '原始频段串', '100%');
   r.bandBox = el('div', { class: 'bands' }, [el('span', { class: 'tip', text: '先点“读取频段”' })]);
   r.dataW = el('input', { class: 'input wide', type: 'text', placeholder: '发送自定义 AT 指令' });
@@ -606,25 +532,25 @@ function viewAsr() {
     group('IMEI', [
       row([
         lbl('IMEI:'), r.imei,
-        mkBtn('读取', function () { asrReadImei(); }),
+        mkBtn('读取', function () { s.imeiHold = false; asrReadImei(); }),
         mkBtn('删除', function () { serial.write('AT*MRD_IMEI=D'); }, 'danger'),
-        mkBtn('写入', function () { serial.write('AT*MRD_IMEI=W,0,01JAN1970,' + s.imei); }, 'danger')
+        mkBtn('写入', function () { serial.write('AT*MRD_IMEI=W,0,01JAN1970,' + asrImeiShown()); }, 'danger')
       ])
     ]),
     group('SN', [
       row([
         lbl('SN:'), r.sn,
-        mkBtn('读取', function () { serial.write('AT*MRD_SN?'); }),
+        mkBtn('读取', function () { s.snHold = false; serial.write('AT*MRD_SN?'); }),
         mkBtn('删除', function () { serial.write('AT*MRD_SN=D'); }, 'danger'),
-        mkBtn('写入', function () { serial.write('AT*MRD_SN=W,0,01JAN1970,' + s.sn); }, 'danger')
+        mkBtn('写入', function () { serial.write('AT*MRD_SN=W,0,01JAN1970,' + asrSnShown()); }, 'danger')
       ])
     ]),
     group('WIFI MAC', [
       row([
         lbl('MAC:'), r.mac,
-        mkBtn('读取', function () { serial.write('AT*MRD_WIFIID?'); }),
+        mkBtn('读取', function () { s.macHold = false; serial.write('AT*MRD_WIFIID?'); }),
         mkBtn('删除', function () { serial.write('AT*MRD_WIFIID=D'); }, 'danger'),
-        mkBtn('写入', function () { serial.write('AT*MRD_WIFIID=W,0,01JAN1970,' + s.mac); }, 'danger')
+        mkBtn('写入', function () { serial.write('AT*MRD_WIFIID=W,0,01JAN1970,' + asrMacShown()); }, 'danger')
       ])
     ]),
     group('SIM 卡 / 签约速率', [
@@ -688,9 +614,12 @@ function asrParse(buf) {
     changed = true;
   }
 
-  var im = parseImei(buf, /(?:\+CGSN|\*MRD_IMEI):\s*(\d{10,20})/); if (im) { s.imei = im; changed = true; }
-  m = lastMatch(buf, /\*MRD_SN:\s*([0-9A-Za-z]+)/); if (m) { s.sn = m[1]; changed = true; }
-  m = lastMatch(buf, /\*MRD_WIFIID:\s*([0-9A-Fa-f:]+)/); if (m) { s.mac = m[1].replace(/:/g, ''); changed = true; }
+  var im = parseImei(buf, /(?:\+CGSN|\*MRD_IMEI):\s*(\d{10,20})/);
+  if (im) { s.imeiDev = im; if (!s.imeiHold) s.imei = im; changed = true; }
+  m = lastMatch(buf, /\*MRD_SN:\s*([0-9A-Za-z]+)/);
+  if (m) { s.snDev = m[1]; if (!s.snHold) s.sn = m[1]; changed = true; }
+  m = lastMatch(buf, /\*MRD_WIFIID:\s*([0-9A-Fa-f:]+)/);
+  if (m) { s.macDev = m[1].replace(/:/g, ''); if (!s.macHold) s.mac = m[1].replace(/:/g, ''); changed = true; }
 
   m = lastMatch(buf, /\+ICCID:\s*([0-9A-Fa-f]+)/); if (m) { s.iccid = m[1].replace(/[Ff]/g, ''); changed = true; }
   m = lastMatch(buf, /\+CRSM:\s*\d+,\d+,\s*"([0-9A-Fa-f]+)"/);
@@ -701,12 +630,12 @@ function asrParse(buf) {
   if (changed) {
     var r = ui.asr;
     if (r) {
-      setVal(r.imei, s.imei);
+      setVal(r.imei, asrImeiShown());
       setVal(r.iccid, s.iccid);
       setVal(r.qosRaw, s.qos);
       setVal(r.rate, fmtQosRate(s.qos));
-      setVal(r.sn, s.sn);
-      setVal(r.mac, s.mac);
+      setVal(r.sn, asrSnShown());
+      setVal(r.mac, asrMacShown());
       setVal(r.bandStr, s.bandStr);
       refreshBandBox(r.bandBox, s.bands, s.checked, '先点“读取频段”');
     }
@@ -782,6 +711,19 @@ function parseQosRaw(buf) {
   return m ? m[1].trim().replace(/\s+/g, '') : null;
 }
 
+function asrImeiShown() {
+  var s = state.asr;
+  return String((s.imeiHold ? s.imeiUser : (s.imeiDev || s.imeiUser || s.imei)) || '').trim();
+}
+function asrSnShown() {
+  var s = state.asr;
+  return String((s.snHold ? s.snUser : (s.snDev || s.snUser || s.sn)) || '').trim();
+}
+function asrMacShown() {
+  var s = state.asr;
+  return String((s.macHold ? s.macUser : (s.macDev || s.macUser || s.mac)) || '').trim();
+}
+
 async function asrReadImei() {
   await serial.write('AT*MRD_IMEI?');
   await sleep(300);
@@ -800,7 +742,9 @@ function viewSprd() {
   var s = state.sprd;
   var r = {};
   r.imei1 = mkInput(s, 'imei1', 'IMEI1（卡1），15位', '170px');
+  r.imei1.addEventListener('input', function () { s.imei1User = r.imei1.value; s.imei1Hold = true; });
   r.imei2 = mkInput(s, 'imei2', 'IMEI2（卡2），15位', '170px');
+  r.imei2.addEventListener('input', function () { s.imei2User = r.imei2.value; s.imei2Hold = true; });
   r.bandStr = mkInput(s, 'bandStr', '原始频段串', '100%');
   r.bandBox = el('div', { class: 'bands' }, [el('span', { class: 'tip', text: '先点“读取频段”' })]);
   r.dataW = el('input', { class: 'input wide', type: 'text', placeholder: '发送自定义 AT 指令' });
@@ -813,15 +757,15 @@ function viewSprd() {
     group('IMEI1（卡1）', [
       row([
         lbl('IMEI1:'), r.imei1,
-        mkBtn('读取', function () { sprdReadImei(0); }),
-        mkBtn('写入', function () { serial.write('AT+SPIMEI =0,"' + s.imei1 + '"'); }, 'danger')
+        mkBtn('读取', function () { s.imei1Hold = false; sprdReadImei(0); }),
+        mkBtn('写入', function () { serial.write('AT+SPIMEI =0,"' + sprdImeiShown(1) + '"'); }, 'danger')
       ])
     ]),
     group('IMEI2（卡2）', [
       row([
         lbl('IMEI2:'), r.imei2,
-        mkBtn('读取', function () { sprdReadImei(1); }),
-        mkBtn('写入', function () { serial.write('AT+SPIMEI =1,"' + s.imei2 + '"'); }, 'danger')
+        mkBtn('读取', function () { s.imei2Hold = false; sprdReadImei(1); }),
+        mkBtn('写入', function () { serial.write('AT+SPIMEI =1,"' + sprdImeiShown(2) + '"'); }, 'danger')
       ])
     ]),
     group('SIM 卡 / 签约速率', [
@@ -863,6 +807,12 @@ async function sprdReadAll() {
   await serial.write('AT+SPLBAND=0');
 }
 
+function sprdImeiShown(slot) {
+  var s = state.sprd;
+  if (slot === 1) return String((s.imei1Hold ? s.imei1User : (s.imei1Dev || s.imei1User || s.imei1)) || '').trim();
+  return String((s.imei2Hold ? s.imei2User : (s.imei2Dev || s.imei2User || s.imei2)) || '').trim();
+}
+
 async function sprdReadImei(slot) {
   state.sprd.slot = slot + 1;   // 1 或 2
   await serial.write('AT+SPACTCARD=' + slot);
@@ -891,7 +841,8 @@ function sprdParse(buf) {
   for (var k = 1; k < lines.length - 1; k++) {
     if (lines[k].length === 15 && /^\d{15}$/.test(lines[k]) &&
         lines[k - 1].trim() === '' && lines[k + 1].trim() === '') {
-      if (s.slot === 1) s.imei1 = lines[k]; else s.imei2 = lines[k];
+      if (s.slot === 1) { s.imei1Dev = lines[k]; if (!s.imei1Hold) s.imei1 = lines[k]; }
+      else { s.imei2Dev = lines[k]; if (!s.imei2Hold) s.imei2 = lines[k]; }
       changed = true;
     }
   }
@@ -902,8 +853,8 @@ function sprdParse(buf) {
   if (changed) {
     var r = ui.sprd;
     if (r) {
-      setVal(r.imei1, s.imei1);
-      setVal(r.imei2, s.imei2);
+      setVal(r.imei1, sprdImeiShown(1));
+      setVal(r.imei2, sprdImeiShown(2));
       setVal(r.bandStr, s.bandStr);
       setVal(r.iccid, s.iccid);
       setVal(r.qosRaw, s.qos);
