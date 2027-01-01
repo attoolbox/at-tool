@@ -509,7 +509,12 @@ async function zcGetBand() {
 
 async function zcQueryIccid() {
   var s = state.zc;
-  if (s.slotCur === '' || s.slotCur === undefined) { await serial.write('AT+ZUSIM?'); await sleep(500); }
+  if (s.slotCur === '' || s.slotCur === undefined) {
+    await serial.write('AT+ZUSIM?'); await sleep(600);
+    if (s.slotCur === '' || s.slotCur === undefined) {
+      logInfo('本机不支持 AT+ZUSIM?（没回 +ZUSIM），查不到卡位、也读不了非当前卡；下面读到的是设备当前在用那张卡的 ICCID');
+    }
+  }
   if (s.slotSel && s.slotCur !== '' && s.slotCur !== undefined && s.slotSel !== s.slotCur) {
     logInfo('选的是' + (s.slotSel === '1' ? '外置卡' : '内置卡') + '，但设备当前用的是' + (s.slotCur === '1' ? '外置卡' : '内置卡')
       + '；AT 只能读当前卡的 ICCID，读另一张需要切卡或到设备网页看（本工具不会动你的卡）');
