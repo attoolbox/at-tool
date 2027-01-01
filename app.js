@@ -300,8 +300,8 @@ function viewZc() {
   r.mac.addEventListener('input', function () { s.macUser = r.mac.value; s.macHold = true; });
   r.mac2 = mkInput(s, 'mac2', '如 001122334456');
   r.mac2.addEventListener('input', function () { s.mac2User = r.mac2.value; s.mac2Hold = true; });
-  r.arfcn = mkInput(s, 'arfcn', '频点', '90px');
-  r.pci = mkInput(s, 'pci', '小区', '90px');
+  r.arfcn = mkInput(s, 'arfcn', '频点', '150px');
+  r.pci = mkInput(s, 'pci', '小区', '110px');
   r.lock = el('input', { type: 'checkbox' });
   r.lock.checked = !!s.lock;
   r.lock.addEventListener('change', function () { s.lock = r.lock.checked; });
@@ -371,7 +371,7 @@ function viewZc() {
       el('div', { class: 'tip', text: '显示的是之前写入锁定小区的值，不代表当前实际接入小区。' })
     ]),
     group('SIM 卡 / 签约速率', [
-      row([lbl('ICCID:'), r.iccid, mkBtn('查询 ICCID', function () { iccidLadder(ZC_ICCID_SEQ, function () { return state.zc.iccid; }); })]),
+      row([lbl('ICCID:'), r.iccid, mkBtn('查询 ICCID', function () { zcQueryIccid(); })]),
       row([lbl('签约速率:'), r.rate, mkBtn('查签约速率', function () { serial.write('AT+CGEQOSRDP=1'); }, 'primary')]),
       row([lbl('原始串:'), r.qosRaw]),
       el('div', { class: 'tip', text: 'ICCID 依次试 AT+ICCID / AT+ZICCID? / AT+CCID / AT+CRSM 读 EF_ICCID，哪条回值就用哪条。签约速率取 +CGEQOSRDP 的上下行 AMBR（kbps→Mbps），运营商没下发显示 0。' })
@@ -481,6 +481,12 @@ async function zcGetBand() {
   await serial.write('AT+ZLTEAMTBAND?');
   await sleep(300);
   await serial.write('AT+ZLTEBAND?');
+}
+
+async function zcQueryIccid() {
+  await iccidLadder(ZC_ICCID_SEQ, function () { return state.zc.iccid; }, function () {
+    state.zc.iccid = ''; if (ui.zc) ui.zc.iccid.value = '';
+  });
 }
 
 async function zcResetNet() {
@@ -669,18 +675,21 @@ function bcdToIccid(hex) {
 /* +CGEQOSRDP 末尾两个字段是下行/上行 AMBR（kbps） */
 function fmtQosRate(raw) {
   if (!raw) return '';
-  var v = raw.split(',');
-  if (v.length < 4) return '';
-  var dl = parseFloat(v[v.length - 2]);
-  var ul = parseFloat(v[v.length - 1]);
-  function m(k) { if (!isFinite(k) || k <= 0) return '0'; return (k / 1024).toFixed(1); }
+  // 回包形如：+CGEQOSRDP: 1,9,"","","524200,104000"  —— AMBR 在最后一组引号里（下行,上行，单位 kbps）
+  var q = raw.match(/"\s*(\d+)\s*,\s*(\d+)\s*"\s*$/);
+  if (!q) q = raw.match(/(\d+)\s*,\s*(\d+)\s*$/);
+  if (!q) return '';
+  var dl = parseInt(q[1], 10), ul = parseInt(q[2], 10);
+  function m(k) { if (!isFinite(k) || k <= 0) return '0'; return (k / 1000).toFixed(1); }
   return '下行 ' + m(dl) + ' Mbps / 上行 ' + m(ul) + ' Mbps';
 }
 
+var ASR_ICCID_SEQ = ['AT+ICCID', 'AT+CCID', 'AT+CRSM=176,12258,0,0,10'];
+
 async function asrQueryIccid() {
-  await serial.write('AT+ICCID');
-  await sleep(700);
-  if (!state.asr.iccid) await serial.write('AT+CRSM=176,12258,0,0,10');
+  await iccidLadder(ASR_ICCID_SEQ, function () { return state.asr.iccid; }, function () {
+    state.asr.iccid = ''; if (ui.asr) ui.asr.iccid.value = '';
+  });
 }
 
 async function asrQueryRate() {
@@ -697,18 +706,21 @@ function parseIccid(buf) {
 }
 
 /* ICCID 阶梯查询：逐条试，拿到就停 */
-async function iccidLadder(seq, getIccid) {
+async function iccidLadder(seq, getIccid, clear) {
+  if (clear) clear();
   for (var i = 0; i < seq.length; i++) {
     await serial.write(seq[i]);
     await sleep(700);
-    if (getIccid()) return;
+    if (getIccid()) return true;
   }
+  logInfo('ICCID 未读到：设备对此组指令都没返回值，可点“自定义指令”手发 AT+CCID 试');
+  return false;
 }
 
 /* +CGEQOSRDP 原始串 */
 function parseQosRaw(buf) {
-  var m = lastMatch(buf, /\+(?:CGEQOSRDP|CGQOSRDP):\s*([0-9,\s]+)/);
-  return m ? m[1].trim().replace(/\s+/g, '') : null;
+  var m = lastMatch(buf, /\+(?:CGEQOSRDP|CGQOSRDP):[ \t]*([^\r\n]*)/);
+  return m ? m[1].trim() : null;
 }
 
 function asrImeiShown() {
@@ -769,7 +781,7 @@ function viewSprd() {
       ])
     ]),
     group('SIM 卡 / 签约速率', [
-      row([lbl('ICCID:'), r.iccid, mkBtn('查询 ICCID', function () { iccidLadder(SPRD_ICCID_SEQ, function () { return state.sprd.iccid; }); })]),
+      row([lbl('ICCID:'), r.iccid, mkBtn('查询 ICCID', function () { sprdQueryIccid(); })]),
       row([lbl('签约速率:'), r.rate, mkBtn('查签约速率', function () { serial.write('AT+CGEQOSRDP=1'); }, 'primary')]),
       row([lbl('原始串:'), r.qosRaw]),
       el('div', { class: 'tip', text: 'ICCID 依次试 AT+ICCID / AT+SPICCID? / AT+CCID / AT+CRSM 读 EF_ICCID，哪条回值就用哪条。签约速率取 +CGEQOSRDP 的上下行 AMBR（kbps→Mbps）。' })
@@ -811,6 +823,12 @@ function sprdImeiShown(slot) {
   var s = state.sprd;
   if (slot === 1) return String((s.imei1Hold ? s.imei1User : (s.imei1Dev || s.imei1User || s.imei1)) || '').trim();
   return String((s.imei2Hold ? s.imei2User : (s.imei2Dev || s.imei2User || s.imei2)) || '').trim();
+}
+
+async function sprdQueryIccid() {
+  await iccidLadder(SPRD_ICCID_SEQ, function () { return state.sprd.iccid; }, function () {
+    state.sprd.iccid = ''; if (ui.sprd) ui.sprd.iccid.value = '';
+  });
 }
 
 async function sprdReadImei(slot) {
