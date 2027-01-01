@@ -669,7 +669,7 @@ function bcdToIccid(hex) {
   for (var i = 0; i + 1 < hex.length; i += 2) {
     out += hex[i + 1] + hex[i];
   }
-  return out.replace(/[Ff]/g, '');
+  return out.replace(/[Ff]+$/, '');   // 只去掉末尾的 F 填充，ICCID 中间的 F 是有效位
 }
 
 /* +CGEQOSRDP 末尾两个字段是下行/上行 AMBR（kbps） */
@@ -699,7 +699,10 @@ async function asrQueryRate() {
 /* ICCID 通用解析：+ICCID / +CCID / +ZICCID，或 +CRSM 里 BCD 还原 */
 function parseIccid(buf) {
   var m = lastMatch(buf, /\+(?:ICCID|CCID|ZICCID):\s*([0-9A-Fa-f]+)/);
-  if (m && m[1].replace(/[Ff]/g, '').length >= 18) return m[1].replace(/[Ff]/g, '');
+  if (m) {
+    var raw = m[1].replace(/[Ff]+$/, '');   // 只去末尾 F 填充，中间 F 保留
+    if (raw.length >= 18) return raw;
+  }
   m = lastMatch(buf, /\+CRSM:\s*\d+,\d+,\s*"([0-9A-Fa-f]+)"/);
   if (m) { var ic = bcdToIccid(m[1]); if (ic.length >= 18) return ic; }
   return null;
