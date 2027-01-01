@@ -310,6 +310,12 @@ function viewZc() {
   r.iccid = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: '点右侧查询' });
   r.rate = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: '点右侧查询' });
   r.qosRaw = el('input', { class: 'input wide', type: 'text', readonly: true, placeholder: 'QoS 原始回包' });
+  r.slot = el('select', { class: 'input' }, [
+    el('option', { value: '', text: '当前卡（自动）' }),
+    el('option', { value: '0', text: '内置卡' }),
+    el('option', { value: '1', text: '外置卡' })
+  ]);
+  r.slot.addEventListener('change', function () { s.slotSel = r.slot.value; });
 
   var wrap = el('div', { class: 'view' });
   var ctrl = el('div', { class: 'controls' }, [portBar(),
@@ -371,6 +377,7 @@ function viewZc() {
       el('div', { class: 'tip', text: '显示的是之前写入锁定小区的值，不代表当前实际接入小区。' })
     ]),
     group('SIM 卡 / 签约速率', [
+      row([lbl('卡位:'), r.slot, mkBtn('查询当前卡位', function () { s.slotCur = ''; serial.write('AT+ZUSIM?'); })]),
       row([lbl('ICCID:'), r.iccid, mkBtn('查询 ICCID', function () { zcQueryIccid(); })]),
       row([lbl('签约速率:'), r.rate, mkBtn('查签约速率', function () { serial.write('AT+CGEQOSRDP=1'); }, 'primary')]),
       row([lbl('原始串:'), r.qosRaw]),
@@ -413,6 +420,20 @@ function zcImeiShown() {
   return String((s.imeiHold ? s.imeiUser : (s.imeiDev || s.imeiUser)) || '').trim();
 }
 
+/* 卡位下拉：把当前正在使用的那张标出来 */
+function refreshSlotOptions(r, s) {
+  if (!r || !r.slot) return;
+  var names = { '': '当前卡（自动）', '0': '内置卡', '1': '外置卡' };
+  ['', '0', '1'].forEach(function (v, i) {
+    var o = r.slot.options[i];
+    if (!o) return;
+    var t = names[v];
+    if (s.slotCur !== '' && s.slotCur !== undefined && v === s.slotCur) t += '（当前使用）';
+    if (o.text !== t) o.text = t;
+  });
+  if (document.activeElement !== r.slot && r.slot.value !== (s.slotSel || '')) r.slot.value = s.slotSel || '';
+}
+
 function zcRefresh() {
   var r = ui.zc, s = state.zc;
   if (!r) return;
@@ -424,6 +445,7 @@ function zcRefresh() {
   setVal(r.iccid, s.iccid);
   setVal(r.qosRaw, s.qos);
   setVal(r.rate, fmtQosRate(s.qos));
+  refreshSlotOptions(r, s);
   if (document.activeElement !== r.lock) r.lock.checked = !!s.lock;
   refreshBandBox(r.bandBox, s.bands, s.checked, '先点“读取频段”获取设备支持的频段');
 }
@@ -448,6 +470,8 @@ function zcParse(buf) {
   m = lastMatch(buf, /\+MAC:\s*([0-9A-Za-z]+)/);
   if (m) { s.macDev = m[1]; if (!s.macHold) s.mac = m[1]; changed = true; }
 
+  m = lastMatch(buf, /\+ZUSIM:\s*([0-9])/);
+  if (m) { s.slotCur = m[1]; changed = true; }
   var icZc = parseIccid(buf); if (icZc) { s.iccid = icZc; changed = true; }
   var qZc = parseQosRaw(buf); if (qZc) { s.qos = qZc; changed = true; }
 
@@ -484,6 +508,13 @@ async function zcGetBand() {
 }
 
 async function zcQueryIccid() {
+  var s = state.zc;
+  if (s.slotCur === '' || s.slotCur === undefined) { await serial.write('AT+ZUSIM?'); await sleep(500); }
+  if (s.slotSel && s.slotCur !== '' && s.slotCur !== undefined && s.slotSel !== s.slotCur) {
+    logInfo('选的是' + (s.slotSel === '1' ? '外置卡' : '内置卡') + '，但设备当前用的是' + (s.slotCur === '1' ? '外置卡' : '内置卡')
+      + '；AT 只能读当前卡的 ICCID，读另一张需要切卡或到设备网页看（本工具不会动你的卡）');
+    return;
+  }
   await iccidLadder(ZC_ICCID_SEQ, function () { return state.zc.iccid; }, function () {
     state.zc.iccid = ''; if (ui.zc) ui.zc.iccid.value = '';
   });
@@ -497,7 +528,7 @@ async function zcResetNet() {
 }
 
 async function zcReadAll() {
-  var seq = ['AT+CGSN', 'AT+MAC?', 'AT+MAC2?', 'AT+ZLTEAMTBAND?', 'AT+ZLTEBAND?', 'AT+ZLC?'];
+  var seq = ['AT+CGSN', 'AT+MAC?', 'AT+MAC2?', 'AT+ZUSIM?', 'AT+ZLTEAMTBAND?', 'AT+ZLTEBAND?', 'AT+ZLC?'];
   for (var i = 0; i < seq.length; i++) { await serial.write(seq[i]); await sleep(400); }
 }
 
