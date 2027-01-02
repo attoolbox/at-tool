@@ -356,7 +356,7 @@ function viewZc() {
       row([
         mkBtn('读取频段', function () { zcGetBand(); }),
         mkBtn('读取当前锁定', function () { serial.write('AT+ZLTEBAND?'); }),
-        mkBtn('锁定频段', function () { zcSubmitBand(); }, 'primary'),
+        mkBtn('锁定频段', function () { zcSubmitBand(); }),
         mkBtn('刷新全部', function () { zcReadAll(); })
       ])
     ]),
@@ -372,18 +372,18 @@ function viewZc() {
     ]),
     group('SIM 卡 / 签约速率', [
       row([lbl('ICCID:'), r.iccid, mkBtn('查询 ICCID', function () { zcQueryIccid(); })]),
-      row([lbl('签约速率:'), r.rate, mkBtn('查签约速率', function () { serial.write('AT+CGEQOSRDP=1'); }, 'primary')]),
+      row([lbl('签约速率:'), r.rate, mkBtn('查签约速率', function () { serial.write('AT+CGEQOSRDP=1'); })]),
       row([lbl('原始串:'), r.qosRaw]),
       el('div', { class: 'tip', text: 'ICCID 依次试 AT+ICCID / AT+ZICCID? / AT+CCID / AT+CRSM 读 EF_ICCID，哪条回值就用哪条。签约速率取 +CGEQOSRDP 的上下行 AMBR（kbps→Mbps），运营商没下发显示 0。' })
     ]),
     group('其它', [
       row([
-        mkBtn('重启网络', function () { zcResetNet(); }, 'primary')
+        mkBtn('重启网络', function () { zcResetNet(); })
       ]),
       el('div', { class: 'tip', text: '重启网络：AT+CFUN=4 关射频，5 秒后 AT+CFUN=1 恢复（与原站一致）。' })
     ]),
     group('自定义指令', [
-      row([r.dataW, mkBtn('发送', function () { serial.write(r.dataW.value.trim()); }, 'primary')])
+      row([r.dataW, mkBtn('发送', function () { serial.write(r.dataW.value.trim()); })])
     ])
   ]);
 
@@ -530,7 +530,7 @@ function viewAsr() {
         mkBtn('刷新全部', function () { asrReadAll(); })
       ]),
       row([
-        mkBtn('关闭写保护', function () { serial.write('AT+FLASHBP=1'); }, 'primary'),
+        mkBtn('关闭写保护', function () { serial.write('AT+FLASHBP=1'); }),
         mkBtn('开启写保护', function () { serial.write('AT+FLASHBP=0'); })
       ]),
       el('div', { class: 'tip', text: '写号顺序：工厂模式 → 关闭写保护 → 读/删/写入 IMEI·SN·MAC → 开启写保护 → 退出工厂模式 → 重启' })
@@ -561,7 +561,7 @@ function viewAsr() {
     ]),
     group('SIM 卡 / 签约速率', [
       row([lbl('ICCID:'), r.iccid, mkBtn('查询 ICCID', function () { asrQueryIccid(); })]),
-      row([lbl('签约速率:'), r.rate, mkBtn('查签约速率', function () { asrQueryRate(); }, 'primary')]),
+      row([lbl('签约速率:'), r.rate, mkBtn('查签约速率', function () { asrQueryRate(); })]),
       row([lbl('原始串:'), r.qosRaw]),
       el('div', { class: 'tip', text: 'ICCID：先发 AT+ICCID，设备不支持时自动补发 AT+CRSM 读 EF_ICCID。签约速率：AT+CGEQOSRDP=1 的 AMBR（kbps 换算 Mbps），运营商没下发就显示 0。' })
     ]),
@@ -577,12 +577,12 @@ function viewAsr() {
       row([lbl('原始串:'), r.bandStr]),
       row([
         mkBtn('读取频段', function () { serial.write('AT*BAND?'); }),
-        mkBtn('锁定频段', function () { asrSubmitBand(); }, 'primary')
+        mkBtn('锁定频段', function () { asrSubmitBand(); })
       ]),
       el('div', { class: 'tip', text: '显示的频段不一定都支持，能成功锁定才算支持。锁定失败时可直接改上面“原始串”后重试。' })
     ]),
     group('自定义指令', [
-      row([r.dataW, mkBtn('发送', function () { serial.write(r.dataW.value.trim()); }, 'primary')])
+      row([r.dataW, mkBtn('发送', function () { serial.write(r.dataW.value.trim()); })])
     ])
   ]);
 
@@ -785,7 +785,7 @@ function viewSprd() {
     ]),
     group('SIM 卡 / 签约速率', [
       row([lbl('ICCID:'), r.iccid, mkBtn('查询 ICCID', function () { sprdQueryIccid(); })]),
-      row([lbl('签约速率:'), r.rate, mkBtn('查签约速率', function () { serial.write('AT+CGEQOSRDP=1'); }, 'primary')]),
+      row([lbl('签约速率:'), r.rate, mkBtn('查签约速率', function () { serial.write('AT+CGEQOSRDP=1'); })]),
       row([lbl('原始串:'), r.qosRaw]),
       el('div', { class: 'tip', text: 'ICCID 依次试 AT+ICCID / AT+SPICCID? / AT+CCID / AT+CRSM 读 EF_ICCID，哪条回值就用哪条。签约速率取 +CGEQOSRDP 的上下行 AMBR（kbps→Mbps）。' })
     ]),
@@ -797,11 +797,11 @@ function viewSprd() {
       row([lbl('原始串:'), r.bandStr]),
       row([
         mkBtn('读取频段', function () { serial.write('AT+SPLBAND=0'); }),
-        mkBtn('锁定频段', function () { sprdSubmitBand(); }, 'primary')
+        mkBtn('锁定频段', function () { sprdSubmitBand(); })
       ])
     ]),
     group('自定义指令', [
-      row([r.dataW, mkBtn('发送', function () { serial.write(r.dataW.value.trim()); }, 'primary')])
+      row([r.dataW, mkBtn('发送', function () { serial.write(r.dataW.value.trim()); })])
     ])
   ]);
 
@@ -954,11 +954,11 @@ function viewTool() {
   var ctrl = el('div', { class: 'controls' }, [portBar(),
     group('我的指令按钮', [listBox]),
     group('添加指令按钮', [
-      row([nameIn, cmdIn, mkBtn('添加', add, 'primary')]),
+      row([nameIn, cmdIn, mkBtn('添加', add)]),
       el('div', { class: 'tip', text: '保存在本浏览器（localStorage），换电脑不会同步。' })
     ]),
     group('临时发送', [
-      row([dataW, mkBtn('发送', function () { serial.write(dataW.value.trim()); }, 'primary')])
+      row([dataW, mkBtn('发送', function () { serial.write(dataW.value.trim()); })])
     ])
   ]);
 
